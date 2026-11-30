@@ -57,6 +57,11 @@ jobs:
         id: image
         run: |
           set -euo pipefail
+          # Same host-wide lock as the pipeline step: two repos rebuilding the
+          # shared image at once make docker fail on the duplicate tag.
+          mkdir -p "$UNITY_CI_CACHE"
+          exec 9>"$UNITY_CI_CACHE/.pipeline.lock"
+          flock 9
           unity_version="$(sed -n 's/.*"unityVersion"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
             .github/ci/upm-ci.json | head -n1)"
           tag="${CI_IMAGE}:${unity_version}"
