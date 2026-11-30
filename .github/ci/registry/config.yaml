@@ -1,0 +1,29 @@
+# Verdaccio config for the private UPM registry. Purely local: no uplink to
+# npmjs or packages.unity.com, so only what gets published here is served.
+storage: /verdaccio/storage
+plugins: /verdaccio/plugins
+
+web:
+  title: UPM registry
+  enable: true
+
+auth:
+  htpasswd:
+    file: /verdaccio/storage/htpasswd
+    # One publisher account, created by setup-machine.sh registry-user. Anyone
+    # can read; publishing needs that account's token (UPM_TOKEN).
+    max_users: 1
+
+packages:
+  '**':
+    access: $all
+    publish: $authenticated
+    unpublish: $authenticated
+
+server:
+  keepAliveTimeout: 60
+
+listen: 0.0.0.0:4873
+
+logs:
+  - { type: stdout, format: pretty, level: warn }

@@ -1,0 +1,28 @@
+# Self-hosted Verdaccio (npm registry) for the UPM packages, alongside
+# SonarQube on the CI machine.
+#
+#   docker compose -f .github/ci/registry/docker-compose.yml up -d
+#
+# Port 4873 binds to 0.0.0.0 by default so that the CI containers (through
+# host.docker.internal) and the Unity projects on the LAN can both reach it;
+# set REGISTRY_BIND to narrow that down. A bind to 127.0.0.1 would make the
+# publish stage unreachable from inside the pipeline container.
+name: unity-ci-registry
+
+services:
+  verdaccio:
+    image: verdaccio/verdaccio:6
+    restart: unless-stopped
+    ports:
+      - "${REGISTRY_BIND:-0.0.0.0}:4873:4873"
+    volumes:
+      - ./config.yaml:/verdaccio/conf/config.yaml:ro
+      - storage:/verdaccio/storage
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4873/-/ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+volumes:
+  storage:

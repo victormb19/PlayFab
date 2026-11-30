@@ -1,0 +1,9 @@
+# The CI scripts run inside a Linux container: a CRLF would break their
+# shebang, so pin them no matter what core.autocrlf the clone has.
+*.sh          text eol=lf
+Dockerfile    text eol=lf
+*.yml         text eol=lf
+*.yaml        text eol=lf
+
+# Managed plugins must never go through line-ending conversion.
+*.dll         binary

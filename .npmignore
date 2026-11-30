@@ -1,0 +1,8 @@
+# Keeps the published tarball to what a consumer actually needs. Unity ignores
+# dot-folders, so CI material lives under .github/ and is dropped here.
+.github/
+.claude/
+artifacts/
+CLAUDE.md
+CLAUDE.md.meta
+.gitattributes

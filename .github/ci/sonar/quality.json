@@ -1,0 +1,43 @@
+{
+  "_": "Analysis criteria for this package, applied to the SonarQube server by apply-quality.sh. The 'why' fields are documentation only; edit anything here and re-run the script.",
+
+  "qualityGate": {
+    "name": "UPM Package",
+    "conditions": [
+      { "metric": "new_coverage", "op": "LT", "error": "80", "why": "new code must be covered" },
+      { "metric": "new_duplicated_lines_density", "op": "GT", "error": "3", "why": "no copy-paste in new code" },
+      { "metric": "new_violations", "op": "GT", "error": "0", "why": "new code introduces no issues" },
+      { "metric": "new_security_hotspots_reviewed", "op": "LT", "error": "100", "why": "every new hotspot gets reviewed" },
+      { "metric": "new_reliability_rating", "op": "GT", "error": "1", "why": "rating A on new code" },
+      { "metric": "new_security_rating", "op": "GT", "error": "1", "why": "rating A on new code" },
+      { "metric": "new_maintainability_rating", "op": "GT", "error": "1", "why": "rating A on new code" },
+      { "metric": "coverage", "op": "LT", "error": "70", "why": "floor for the package as a whole" },
+      { "metric": "duplicated_lines_density", "op": "GT", "error": "5", "why": "ceiling for the package as a whole" }
+    ]
+  },
+
+  "qualityProfile": {
+    "name": "UPM Unity C#",
+    "language": "cs",
+    "parent": "Sonar way",
+    "deactivate": [
+      {
+        "rule": "csharpsquid:S1144",
+        "why": "Unity lifecycle methods (Awake, Start, OnEnable...) are private and never called from code, so they all read as unused members."
+      },
+      {
+        "rule": "csharpsquid:S4487",
+        "why": "[SerializeField] private fields are written by the inspector, which the analyzer cannot see."
+      }
+    ],
+    "activate": []
+  },
+
+  "customRules": [],
+
+  "scope": {
+    "sonar.exclusions": "**/*.meta,.github/**,Runtime/PlayFabSDK/**",
+    "sonar.coverage.exclusions": "Tests/**,Runtime/PlayFabSDK/**",
+    "sonar.cpd.exclusions": "Tests/**,Runtime/PlayFabSDK/**"
+  }
+}

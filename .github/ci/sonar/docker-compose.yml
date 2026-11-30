@@ -1,0 +1,52 @@
+# Self-hosted SonarQube for the CI machine, alongside Verdaccio.
+#
+#   docker compose -f .github/ci/sonar/docker-compose.yml up -d
+#
+# Port 9000 binds to 0.0.0.0 by default so that both the browser and the CI
+# containers (through host.docker.internal) can reach it; set SONAR_BIND to a
+# specific address to narrow that down. A bind to 127.0.0.1 would keep the UI
+# working but make the analysis unreachable from inside the pipeline container.
+name: unity-ci-sonar
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: ${SONAR_DB_PASSWORD:-sonar}
+      POSTGRES_DB: sonar
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sonar -d sonar"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  sonarqube:
+    image: sonarqube:community
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://db:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: ${SONAR_DB_PASSWORD:-sonar}
+    ports:
+      - "${SONAR_BIND:-0.0.0.0}:9000:9000"
+    volumes:
+      - sonar_data:/opt/sonarqube/data
+      - sonar_logs:/opt/sonarqube/logs
+      - sonar_extensions:/opt/sonarqube/extensions
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+
+volumes:
+  db_data:
+  sonar_data:
+  sonar_logs:
+  sonar_extensions:

@@ -1,0 +1,153 @@
+name: CI
+
+# Every push on every branch builds and tests. No pull_request trigger: a PR
+# from a branch of this repo would run the same commit twice.
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+# The pipeline reuses cached Unity Library folders on the host, so runs of the
+# same repo must not overlap.
+concurrency:
+  group: upm-ci-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  CI_IMAGE: unity-upm-ci
+  # Unity 6 Personal entitlement license, bound to the hostname below. It is
+  # activated once on the runner by .github/ci/setup-machine.sh license.
+  UNITY_LICENSE_DIR: /srv/unity-ci/license/licenses
+  UNITY_CI_HOSTNAME: unity-ci
+  UNITY_CI_CACHE: /srv/unity-ci/cache
+
+jobs:
+  pipeline:
+    name: Pack, test, validate & publish
+    # Off until the self-hosted runner and its services are up: with no
+    # matching runner online, every push would queue for 24h and then fail.
+    # Turn it on by setting the CI_ENABLED repository variable to true
+    # (Settings > Secrets and variables > Actions > Variables) -- no commit
+    # needed. A manual run from the Actions tab always goes through, which is
+    # the way to make the first test on the server.
+    if: vars.CI_ENABLED == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: [self-hosted, linux]
+    permissions:
+      contents: write
+
+    steps:
+      # The pipeline container runs as root and hands the workspace back to
+      # this user on exit, but a run that dies before that leaves root-owned
+      # files behind and the next checkout cannot clean them up.
+      - name: Reclaim workspace ownership
+        run: |
+          [ -d "$GITHUB_WORKSPACE" ] || exit 0
+          docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine:3 chown -R "$(id -u):$(id -g)" /w
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Sonar needs blame data, the tag step needs the tags
+
+      # The image carries Unity plus the whole pipeline, and is shared by every
+      # UPM package repo on this machine. Rebuilt only when what goes into it
+      # changes: the hash leaves out the per-repo files (upm-ci.json, plugins,
+      # sonar criteria), or repos taking turns would rebuild it on every run.
+      - name: Ensure CI image
+        id: image
+        run: |
+          set -euo pipefail
+          unity_version="$(sed -n 's/.*"unityVersion"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+            .github/ci/upm-ci.json | head -n1)"
+          tag="${CI_IMAGE}:${unity_version}"
+          sources="$(git ls-files -s .github/ci/docker .github/ci/scripts \
+            .github/ci/unity-assets .github/ci/unity-project-template | sha256sum | cut -d' ' -f1)"
+          current="$(docker image inspect -f '{{index .Config.Labels "upm-ci.sources"}}' "$tag" 2>/dev/null || true)"
+          if [ "$current" = "$sources" ]; then
+            echo "$tag is up to date"
+          else
+            echo "Building $tag (CI sources changed or image missing)"
+            IMAGE="$CI_IMAGE" UNITY_VERSION="$unity_version" IMAGE_LABEL="$sources" \
+              .github/ci/docker/build.sh
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Run UPM pipeline
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          UPM_TOKEN: ${{ secrets.UPM_TOKEN }}
+          UPM_REGISTRY: ${{ vars.UPM_REGISTRY || 'http://host.docker.internal:4873' }}
+        run: |
+          set -euo pipefail
+          [ -f "$UNITY_LICENSE_DIR/UnityEntitlementLicense.xml" ] || {
+            echo "::error::Unity license not found in $UNITY_LICENSE_DIR on this runner (run setup-machine.sh license)."
+            exit 1
+          }
+          mkdir -p "$UNITY_CI_CACHE"
+
+          on_main=false
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            on_main=true
+          fi
+
+          stages="pack smoke test"
+          # SonarQube Community has a single branch per project, so analysing
+          # every branch would make them overwrite each other: only main goes.
+          if [ "$on_main" = true ]; then
+            if [ -n "${SONAR_TOKEN:-}" ]; then
+              stages="$stages sonar"
+            else
+              echo "::warning::SONAR_TOKEN is not set; skipping the sonar stage."
+            fi
+          else
+            echo "Not on main; skipping the sonar stage."
+          fi
+          stages="$stages validate"
+          if [ "$on_main" = true ]; then
+            stages="$stages publish"
+          fi
+          echo "Stages: $stages"
+
+          # Each package repo has its own runner on this machine (personal
+          # accounts cannot share one), and `concurrency` only applies within a
+          # repo. The host-wide lock keeps two Unity pipelines from running at
+          # once against the same license, CPU and package cache.
+          echo "Waiting for the host pipeline lock ($UNITY_CI_CACHE/.pipeline.lock)..."
+          flock "$UNITY_CI_CACHE/.pipeline.lock" \
+          docker run --rm \
+            --add-host=host.docker.internal:host-gateway \
+            --hostname "$UNITY_CI_HOSTNAME" \
+            -v "$PWD:/workspace" \
+            -v "$UNITY_LICENSE_DIR:/root/.config/unity3d/Unity/licenses" \
+            -v "$UNITY_CI_CACHE:/cache" \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            -e SONAR_TOKEN -e UPM_REGISTRY -e UPM_TOKEN \
+            -e GITHUB_ACTIONS -e GITHUB_EVENT_NAME -e GITHUB_REPOSITORY \
+            -e GITHUB_REF -e GITHUB_SHA -e GITHUB_HEAD_REF -e GITHUB_BASE_REF \
+            "${{ steps.image.outputs.tag }}" \
+            pipeline.sh $stages
+
+      - name: Upload test results and package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upm-ci-artifacts
+          path: artifacts/**
+          if-no-files-found: warn
+
+      - name: Tag the published version
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          grep -q '"published": *true' artifacts/publish-result.json 2>/dev/null || {
+            echo "Nothing was published; no tag to create."
+            exit 0
+          }
+          version="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' package.json | head -n1)"
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "Tag v$version already exists."
+          else
+            git tag "v$version"
+            git push origin "v$version"
+            echo "Tagged v$version"
+          fi
