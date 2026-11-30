@@ -177,6 +177,9 @@ Per-package configuration, read from `.github/ci/upm-ci.json`:
 | `sonar.waitForQualityGate` | Fail the run when the gate is red (default `true`) |
 | `sonar.organization` | Only for SonarCloud; a self-hosted server rejects it |
 
+Leave the whole `sonar` section out for a package with no production code
+(TestCore): the workflow then skips the sonar stage on `main`.
+
 ## Analysis criteria
 
 Everything Sonar judges the package by is versioned in

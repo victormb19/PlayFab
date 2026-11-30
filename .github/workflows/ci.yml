@@ -93,8 +93,12 @@ jobs:
           stages="pack smoke test"
           # SonarQube Community has a single branch per project, so analysing
           # every branch would make them overwrite each other: only main goes.
+          # A package without a "sonar" section in upm-ci.json (no production
+          # code, e.g. a test toolkit) is never analysed.
           if [ "$on_main" = true ]; then
-            if [ -n "${SONAR_TOKEN:-}" ]; then
+            if ! grep -q '"sonar"[[:space:]]*:' .github/ci/upm-ci.json; then
+              echo "No sonar section in upm-ci.json; this package is not analysed."
+            elif [ -n "${SONAR_TOKEN:-}" ]; then
               stages="$stages sonar"
             else
               echo "::warning::SONAR_TOKEN is not set; skipping the sonar stage."
