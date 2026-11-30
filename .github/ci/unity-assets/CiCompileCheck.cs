@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.Compilation;
@@ -47,6 +48,15 @@ namespace UpmCi
 
             if (assemblies.Length == 0)
             {
+                // A package that only ships precompiled plugins (TestCore and its
+                // NSubstitute DLLs) has nothing to compile: that is fine as long
+                // as it really carries no C# sources.
+                if (!HasCSharpSources(packagePath))
+                {
+                    Debug.Log($"[upm-ci] '{packageName}' has no C# sources; nothing to compile.");
+                    EditorApplication.Exit(0);
+                    return;
+                }
                 Fail($"'{packageName}' resolved but produced no assemblies; are its .asmdef files shipped?");
                 return;
             }
@@ -56,6 +66,14 @@ namespace UpmCi
 
             Debug.Log($"[upm-ci] '{packageName}' compiles in a clean project ({assemblies.Length} assemblies).");
             EditorApplication.Exit(0);
+        }
+
+        static bool HasCSharpSources(string packagePath)
+        {
+            var package = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(packagePath + "/package.json");
+            var root = package != null ? package.resolvedPath : Path.GetFullPath(packagePath);
+            return Directory.Exists(root)
+                && Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories).Any();
         }
 
         static void Fail(string message)
