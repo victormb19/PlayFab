@@ -1,6 +1,5 @@
 using NUnit.Framework;
 using PlayFab.Auth;
-using PlayFab.Friends;
 using PlayFab.Profile;
 
 namespace PlayFab.Tests
@@ -33,19 +32,11 @@ namespace PlayFab.Tests
         }
 
         [Test]
-        public void Create_Friends_Service_Not_Null()
+        public void Create_The_Friends_Service_Of_GameBackEnd()
         {
             var friendsService = installer.CreateFriendsService();
 
-            Assert.That(friendsService, Is.Not.Null);
-        }
-
-        [Test]
-        public void Create_Friends_Service_Of_Correct_Type()
-        {
-            var friendsService = installer.CreateFriendsService();
-
-            Assert.That(friendsService, Is.TypeOf<PlayFabFriendsService>());
+            Assert.That(friendsService, Is.TypeOf<GameBackEnd.Friends.Application.FriendsService>());
         }
 
         [Test]
