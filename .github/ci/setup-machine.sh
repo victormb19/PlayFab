@@ -223,6 +223,17 @@ step_registry() {
     step "npm registry (Verdaccio)"
 
     [ -f "$REGISTRY_COMPOSE" ] || fail "no $REGISTRY_COMPOSE in this repo"
+
+    # REGISTRY_STORAGE=/path keeps the registry data on that directory (e.g. a
+    # USB disk). Refuse to start unless it is a real mount point owned by the
+    # Verdaccio user: otherwise docker would silently create the directory on
+    # the system disk and the packages would be split across two places.
+    if [ -n "${REGISTRY_STORAGE:-}" ]; then
+        mountpoint -q "$REGISTRY_STORAGE" \
+            || fail "$REGISTRY_STORAGE is not a mount point (is the USB disk plugged in and mounted?)"
+        as_root chown -R 10001:65533 "$REGISTRY_STORAGE"
+        ok "registry data on $REGISTRY_STORAGE"
+    fi
     compose "$REGISTRY_COMPOSE" up -d
 
     local host_url deadline

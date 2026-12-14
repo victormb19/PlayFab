@@ -17,7 +17,9 @@ services:
       - "${REGISTRY_BIND:-0.0.0.0}:4873:4873"
     volumes:
       - ./config.yaml:/verdaccio/conf/config.yaml:ro
-      - storage:/verdaccio/storage
+      # A path (REGISTRY_STORAGE=/mnt/upm-registry) is a bind mount, e.g. the
+      # USB disk; unset, it is the named volume below.
+      - ${REGISTRY_STORAGE:-storage}:/verdaccio/storage
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4873/-/ping"]
       interval: 10s

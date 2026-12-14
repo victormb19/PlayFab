@@ -114,6 +114,26 @@ also run from a development machine pointed at the server:
 UPM_REGISTRY=http://<server>:4873 UPM_TOKEN=xxx .github/ci/scripts/publish-all.sh ~/UnityPackages
 ```
 
+### Keeping the data on a USB disk
+
+Format the disk as ext4 (exFAT/NTFS have no Unix permissions and Verdaccio
+breaks on them), mount it at a fixed path by UUID with `nofail`, and point the
+registry at it:
+
+```bash
+sudo mkfs.ext4 -L upm-registry /dev/sdX1          # once; erases the disk
+sudo mkdir -p /mnt/upm-registry
+echo 'UUID=<uuid> /mnt/upm-registry ext4 defaults,nofail 0 2' | sudo tee -a /etc/fstab
+sudo mount /mnt/upm-registry
+REGISTRY_STORAGE=/mnt/upm-registry .github/ci/setup-machine.sh registry
+```
+
+The step refuses to start if the path is not a mount point, so an unplugged
+disk never makes Docker write the packages to the system disk. Export
+`REGISTRY_STORAGE` in the shell that runs `docker compose` on later restarts
+(or put it in a `.env` next to the compose file). Reading is anonymous, so
+Unity needs no credentials; only publishing uses `UPM_TOKEN`.
+
 Unity projects consume the packages through a scoped registry in their
 `Packages/manifest.json`:
 
