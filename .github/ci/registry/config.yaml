@@ -23,6 +23,9 @@ packages:
 server:
   keepAliveTimeout: 60
 
+# Default is 10mb; com.google.firebase.app is ~58mb (and npm sends it base64).
+max_body_size: 200mb
+
 listen: 0.0.0.0:4873
 
 logs:
