@@ -95,25 +95,39 @@ jobs:
             on_main=true
           fi
 
+          # Every push packs, compiles and tests. The full pipeline (sonar,
+          # validate, publish) runs only on main and only when the push bumps
+          # the package version: validate compares against the registry and
+          # would fail on any push that does not release.
           stages="pack smoke test"
-          # SonarQube Community has a single branch per project, so analysing
-          # every branch would make them overwrite each other: only main goes.
-          # A package without a "sonar" section in upm-ci.json (no production
-          # code, e.g. a test toolkit) is never analysed.
           if [ "$on_main" = true ]; then
-            if ! grep -q '"sonar"[[:space:]]*:' .github/ci/upm-ci.json; then
-              echo "No sonar section in upm-ci.json; this package is not analysed."
-            elif [ -n "${SONAR_TOKEN:-}" ]; then
-              stages="$stages sonar"
+            version_now="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' package.json | head -n1)"
+            before="${{ github.event.before }}"
+            version_before=""
+            if [ -n "$before" ] && git cat-file -e "$before^{commit}" 2>/dev/null; then
+              version_before="$(git show "$before:package.json" 2>/dev/null \
+                | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
+            fi
+            # Unknown previous commit (new branch, force push): assume a
+            # release; the publish stage skips a version already published.
+            if [ -z "$version_before" ] || [ "$version_before" != "$version_now" ]; then
+              echo "Version ${version_before:-<unknown>} -> $version_now: full pipeline."
+              # SonarQube Community has a single branch per project, so only
+              # main is analysed. A package without a "sonar" section in
+              # upm-ci.json (no production code) is never analysed.
+              if ! grep -q '"sonar"[[:space:]]*:' .github/ci/upm-ci.json; then
+                echo "No sonar section in upm-ci.json; this package is not analysed."
+              elif [ -n "${SONAR_TOKEN:-}" ]; then
+                stages="$stages sonar"
+              else
+                echo "::warning::SONAR_TOKEN is not set; skipping the sonar stage."
+              fi
+              stages="$stages validate publish"
             else
-              echo "::warning::SONAR_TOKEN is not set; skipping the sonar stage."
+              echo "Version unchanged ($version_now): tests only."
             fi
           else
-            echo "Not on main; skipping the sonar stage."
-          fi
-          stages="$stages validate"
-          if [ "$on_main" = true ]; then
-            stages="$stages publish"
+            echo "Not on main: tests only."
           fi
           echo "Stages: $stages"
 
